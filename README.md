@@ -91,6 +91,8 @@ csc /target:winexe /out:GUI\PCLDownloadRecovery.GUI.exe /reference:System.Window
 | `PageSelectRight.McInstanceListUI` | 空版本时恢复「下载」按钮 |
 | `ModMinecraft.McDownloadClientUpdateHint` | MC 更新提示弹窗恢复「下载」按钮 |
 
+2.99.0.x 是在编译期把受限分支删掉，所以要重建方法体；2.99.1.x 起官方改成了运行时开关：功能代码都在，只由 `ModSecret.HasDeveloperKey()`（开发者密钥）决定是否执行。对这类版本，工具只把这几个下载相关方法里的开关调用替换成 `true`，其余全部沿用官方实现，改动面比 2.99.0.x 小得多。
+
 ## 容错设计
 
 官方的合规改动基本是「同一套代码换文案 / 换折叠结果」，所以补丁匹配做了比较宽的容错，避免官方小改一下就失效：

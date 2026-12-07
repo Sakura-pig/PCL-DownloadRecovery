@@ -82,6 +82,20 @@ if (mode == "--refs")
     return 0;
 }
 
+if (mode == "--calls")
+{
+    var cm = ModuleDefMD.Load(args[1]);
+    foreach (var t in cm.GetTypes())
+        foreach (var mm in t.Methods)
+        {
+            if (!mm.HasBody) continue;
+            foreach (var ins in mm.Body.Instructions)
+                if (ins.Operand is IMethod mr && mr.Name.IndexOf(args[2], StringComparison.OrdinalIgnoreCase) >= 0)
+                    Console.WriteLine($"{mm.FullName}  @IL_{ins.Offset:X4}  {ins.OpCode.Name} {mr.FullName}");
+        }
+    return 0;
+}
+
 if (mode == "--strings")
 {
     var sm = ModuleDefMD.Load(args[1]);
@@ -108,6 +122,9 @@ var module = ModuleDefMD.Load(args[0]);
 var versionStr = GetVersion(module);
 Version? version = versionStr != null && Version.TryParse(versionStr, out var v) ? v : null;
 var isEra = version == null || version >= new Version(2, 99, 0, 1);
+// 2.99.1.x 起官方改成运行时开关：功能代码都在，只有 ModSecret.HasDeveloperKey() 为真才走。
+// 这类版本只需要把开关调用替换成常量 true，不需要重建方法体。
+var isDevKeyEra = version != null && version >= new Version(2, 99, 1, 0);
 
 Console.WriteLine($"检测到版本: {(versionStr ?? "未知")}");
 
@@ -130,6 +147,7 @@ void Run(string name, Func<ModuleDefMD, Outcome> patch, bool required)
     results.Add(o);
 }
 
+Run("ModSecret.HasDeveloperKey(开发者密钥开关)", P_DevKeyGate, isDevKeyEra);
 Run("PageDownloadInstall.LoaderInit", P_LoaderInit, true);
 Run("PageDownloadModify.LoadInstanceFinished", P_LoadInstanceFinished, true);
 Run("PCL.ModModpack.ModpackInstall()", P_ModpackInstall0, true);
@@ -225,8 +243,45 @@ void PauseBeforeExit()
 // 补丁实现（全部高容错：忽略 nop、宽松常量/指令形态、结构回退）
 // =====================================================================
 
+// 2.99.1.x：官方保留了全部功能代码，只用 ModSecret.HasDeveloperKey() 做运行时开关。
+// 把这几个下载相关方法里的开关调用直接替换成 true，走官方原本的实现。
+Outcome P_DevKeyGate(ModuleDefMD module)
+{
+    if (!isDevKeyEra) return NotFoundOutcome();
+
+    var targets = new (string Type, string Method, int Params)[]
+    {
+        ("PCL.ModModpack", "ModpackInstall", 0),
+        ("PCL.ModModpack", "ModpackInstall", 3),
+        ("PCL.PageDownloadInstall", "LoaderInit", 0),
+        ("PCL.PageDownloadModify", "LoadInstanceFinished", 1),
+        ("PCL.PageDownloadResourceDetail", "InitializeStackResourceVersions", 1),
+    };
+
+    var flipped = 0;
+    var missing = 0;
+    foreach (var target in targets)
+    {
+        var type = module.GetTypes().FirstOrDefault(x => x.FullName == target.Type);
+        var m = type?.Methods.FirstOrDefault(x => x.Name == target.Method && PCount(x) == target.Params);
+        if (m == null || !m.HasBody) { missing++; continue; }
+        foreach (var ins in m.Body.Instructions)
+        {
+            if (ins.OpCode.Code != Code.Call || ins.Operand is not IMethod im || im.Name != "get_HasDeveloperKey") continue;
+            ins.OpCode = OpCodes.Ldc_I4_1;
+            ins.Operand = null;
+            flipped++;
+        }
+        ExpandShortBranches(m);
+    }
+
+    if (flipped > 0) return AppliedOutcome();
+    return missing == targets.Length ? NotFoundOutcome() : AlreadyOutcome();
+}
+
 Outcome P_LoaderInit(ModuleDefMD module)
 {
+    if (isDevKeyEra) return AlreadyOutcome();
     var t = MustType(module, "PCL.PageDownloadInstall");
     var m = MustMethod(t, "LoaderInit", 0);
     var list = m.Body.Instructions.ToList();
@@ -251,6 +306,7 @@ Outcome P_LoaderInit(ModuleDefMD module)
 
 Outcome P_LoadInstanceFinished(ModuleDefMD module)
 {
+    if (isDevKeyEra) return AlreadyOutcome();
     var t = MustType(module, "PCL.PageDownloadModify");
     var m = MustMethod(t, "LoadInstanceFinished", 1);
     var list = m.Body.Instructions.ToList();
@@ -272,6 +328,7 @@ Outcome P_LoadInstanceFinished(ModuleDefMD module)
 
 Outcome P_ModpackInstall0(ModuleDefMD module)
 {
+    if (isDevKeyEra) return AlreadyOutcome();
     var modModpack = MustType(module, "PCL.ModModpack");
     var m = MustMethod(modModpack, "ModpackInstall", 0);
     var body = m.Body;
@@ -350,6 +407,7 @@ Outcome P_ModpackInstall0(ModuleDefMD module)
 
 Outcome P_ModpackInstallFile(ModuleDefMD module)
 {
+    if (isDevKeyEra) return AlreadyOutcome();
     var modModpack = MustType(module, "PCL.ModModpack");
     var m = MustMethod(modModpack, "ModpackInstall", 3);
     var body = m.Body;
@@ -464,6 +522,7 @@ Outcome P_ModpackInstallFile(ModuleDefMD module)
 
 Outcome P_ResourceVersions(ModuleDefMD module)
 {
+    if (isDevKeyEra) return AlreadyOutcome();
     var t = MustType(module, "PCL.PageDownloadResourceDetail");
     var m = MustMethod(t, "InitializeStackResourceVersions", 1);
     var saveClick = MustMethod(t, "Save_Click", 2);
