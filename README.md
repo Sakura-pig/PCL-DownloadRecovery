@@ -1,8 +1,8 @@
 # PCL 下载恢复（PCL-DownloadRecovery）
 
-PCL 从 2.99.0.0 正式版开始去掉了 MC 下载功能：下载页的「原版」入口被替换成一条红色提示，整合包、修改页里的安装入口也一起关掉了。到 2.99.0.1，官方干脆把「原版」「游戏资源」两个入口从下载页左栏直接藏了起来，主页、选文件夹页、更新提示弹窗里的下载按钮也全部隐藏。
+PCL 从 2.99.0.0 正式版开始去掉了 MC 下载功能：下载页的「原版」入口被替换成一条红色提示，整合包、修改页里的安装入口也一起关掉了。2.99.0.1 把「原版」「游戏资源」入口从下载页左栏藏了起来；2.99.1.x 又改成运行时判断——功能代码都保留，只有带开发者密钥时才放行。
 
-这个仓库提供补丁工具和自动流水线：对官方发布的任意 PCL 2.99.0.x 正式版打补丁，把下载功能和各处入口加回来，产物除了补丁点之外与原版完全一致。
+这个仓库提供补丁工具和自动流水线：对官方发布的任意 PCL 2.99.x 正式版打补丁，把下载功能和各处入口加回来，产物除了补丁点之外与原版一致。
 
 ## 下载哪个
 
@@ -72,9 +72,27 @@ csc /target:winexe /out:GUI\PCLDownloadRecovery.GUI.exe /reference:System.Window
 
 如果某次官方更新把代码结构改得对不上，流水线会失败并自动开 Issue，需要人工适配补丁工具。也可以在 Actions 页面手动触发。
 
+## 上游同步
+
+本仓库是 [Meloong-Git/PCL](https://github.com/Meloong-Git/PCL) 的下游镜像，源码部分与上游保持同步，当前同步到 `827f9a3`（2.99.1.1 正式版，2026-12-07）。
+
+下游只额外维护这几个文件，其余目录与上游一致：
+
+- `McRestorePatcher/`：补丁器
+- `GUI/`：图形界面
+- `.github/workflows/auto-patch.yml`：自动发版流水线
+- `README.md`：本说明
+
+同步方式：`git fetch upstream main && git merge upstream/main`，冲突时保留上面这些文件。
+
 ## 补了什么
 
-官方版在编译时用 `RestrictMcDownload` 常量把受限分支常量折叠掉，旧逻辑没有进入二进制。工具按「语义锚点 + 折叠形态」逐处还原，2.99.0.0 是 5 处核心功能，2.99.0.1 起额外有 7 处入口隐藏：
+官方有两种限制方式，工具按版本自动选择：
+
+- **2.99.0.x**：编译期用 `RestrictMcDownload` 常量把受限分支折叠掉，旧逻辑不在二进制里，需要按「语义锚点 + 折叠形态」逐处重建。核心 5 处，2.99.0.1 起额外有 7 处入口隐藏。
+- **2.99.1.x**：功能代码都在，只由 `ModSecret.HasDeveloperKey()`（开发者密钥）在运行时决定是否执行；工具把这几个下载相关方法里的开关调用替换成 `true`，其余沿用官方实现。
+
+下表按 2.99.0.x 的 12 处列出；2.99.1.x 只涉及其中带下载动作的几处：
 
 | 位置 | 恢复内容 |
 | --- | --- |
@@ -91,7 +109,7 @@ csc /target:winexe /out:GUI\PCLDownloadRecovery.GUI.exe /reference:System.Window
 | `PageSelectRight.McInstanceListUI` | 空版本时恢复「下载」按钮 |
 | `ModMinecraft.McDownloadClientUpdateHint` | MC 更新提示弹窗恢复「下载」按钮 |
 
-2.99.0.x 是在编译期把受限分支删掉，所以要重建方法体；2.99.1.x 起官方改成了运行时开关：功能代码都在，只由 `ModSecret.HasDeveloperKey()`（开发者密钥）决定是否执行。对这类版本，工具只把这几个下载相关方法里的开关调用替换成 `true`，其余全部沿用官方实现，改动面比 2.99.0.x 小得多。
+2.99.1.x 的改动面比 2.99.0.x 小得多：只解除开关，不重建方法体，几处入口界面官方本来就已经放出来了。
 
 ## 容错设计
 
@@ -109,7 +127,7 @@ csc /target:winexe /out:GUI\PCLDownloadRecovery.GUI.exe /reference:System.Window
 
 ## 注意
 
-- 适用于官方 **2.99.0.x 系列**。更老的版本本来就没有限制；更新的版本如果结构大改，需要按 Issue 提示人工适配。
+- 适用于官方 **2.99.0.x / 2.99.1.x 系列**。更老的版本本来就没有限制；更新的版本如果结构大改，需要按 Issue 提示人工适配。
 - 改过二进制，部分杀毒软件可能误报。
 - 官方后续更新可能会覆盖修复版，记得关掉更新提示。
 
@@ -125,6 +143,6 @@ csc /target:winexe /out:GUI\PCLDownloadRecovery.GUI.exe /reference:System.Window
 
 ## 关于本仓库
 
-其余目录是官方 PCL 源码（上游 Meloong-Git/PCL 的同步镜像），方便对照版本。补丁工具在 `McRestorePatcher/`，图形界面在 `GUI/`。
+源码目录与上游 Meloong-Git/PCL 保持同步（见上文「上游同步」），方便对照版本、调试补丁。补丁工具在 `McRestorePatcher/`，图形界面在 `GUI/`。
 
 本仓库的源码部分遵循上游协议，详见 [LICENCE](LICENCE)。
