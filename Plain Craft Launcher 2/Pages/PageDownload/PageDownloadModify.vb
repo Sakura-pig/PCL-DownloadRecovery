@@ -124,13 +124,17 @@ Public Class PageDownloadModify
         If VanillaData Is Nothing Then Throw New Exception($"Minecraft 列表中没有已安装的 {MinecraftVersion}")
         VanillaData("id") = MinecraftVersion
         'OptiFine
-        If Not String.IsNullOrEmpty(Components.OptiFineEntry?.Value(Of String)("FileName")) Then
-            SelectedOptiFine = Components.OptiFineEntry?.ToObject(Of DlOptiFineListEntry)()
-            If SelectedOptiFine IsNot Nothing AndAlso Not DlOptiFineListLoader.Output.Value.Any(Function(v) v.FileName = SelectedOptiFine.FileName) Then
+        Dim OptiFineFileName = Components.OptiFineEntry?.Value(Of String)("FileName")
+        If Not String.IsNullOrEmpty(OptiFineFileName) Then
+            Dim MatchOptiFine As Func(Of DlOptiFineListEntry, Boolean) = Function(v) v.Inherit = MinecraftVersion AndAlso v.FileName = OptiFineFileName
+            SelectedOptiFine = DlOptiFineListLoader.Output.Value.FirstOrDefault(MatchOptiFine)
+            If SelectedOptiFine Is Nothing AndAlso DlOptiFineListLoader.Output.IsOfficial Then
                 '如果 OptiFine 是 pre 版，可能只在 BMCLAPI 下有，官方源删了。如果是这种缺失数据的情况，换用 BMCLAPI 源作为输出
                 If DlOptiFineListBmclapiLoader.State <> LoadState.Finished Then DlOptiFineListBmclapiLoader.WaitForExit()
                 DlOptiFineListLoader.Output = DlOptiFineListBmclapiLoader.Output
+                SelectedOptiFine = DlOptiFineListLoader.Output.Value.FirstOrDefault(MatchOptiFine)
             End If
+            If SelectedOptiFine Is Nothing Then SelectedOptiFine = Components.OptiFineEntry.ToObject(Of DlOptiFineListEntry)()
         ElseIf OptiFineVersion IsNot Nothing AndAlso OptiFineVersion <> "未知版本" Then
             SelectedOptiFine = DlOptiFineListLoader.Output.Value.FirstOrDefault(
                 Function(v) v.Inherit = MinecraftVersion AndAlso
@@ -302,7 +306,7 @@ Public Class PageDownloadModify
         OriginalName = Task.Input.Name
         CustomLogo = Nothing
         If ReadIni(Task.Input.PathVersion & "PCL\Setup.ini", "LogoCustom", False) Then
-            CustomLogo = If(Task.Input.Logo.EndsWithF("PCL\Logo.png"), Task.Input.PathVersion & "PCL\Logo.png", Task.Input.Logo)
+            CustomLogo = Task.Input.LogoPath
         End If
         Dim Item = McDownloadListItem(VanillaData, Nothing, False).Init()
         VanillaName = Item.Title
@@ -313,7 +317,7 @@ Public Class PageDownloadModify
         TextSelectName.ValidateRules = New ObjectModel.Collection(Of Validate) From {
             New ValidateFolderName(McFolderSelected & "versions", IgnoreList:=New List(Of String) From {OriginalName})}
         '修改页 UI
-        CardMinecraft.Visibility = If(Not HasDeveloperKey, Visibility.Collapsed, Visibility.Visible)
+        CardMinecraft.Visibility = If(CanDownloadMc, Visibility.Visible, Visibility.Collapsed)
         BtnBack.Visibility = Visibility.Collapsed
         ImgLogo.Margin = New Thickness(15, 15, 0, 0)
         TextSelectName.Margin = New Thickness(56, 16, 16, 0)
@@ -422,7 +426,7 @@ Public Class PageDownloadModify
                     ElseIf LoadingComponent Is LoadOptiFine Then
                         If SelectedOptiFine Is Nothing AndAlso LoadOptiFineGetError() Is Nothing Then
                             Dim Versions = DlOptiFineListLoader.Output.Value.Where(Function(v) v.Inherit = VanillaName AndAlso
-                                    (SelectedForge Is Nothing OrElse IsOptiFineSuitForForge(v, SelectedForge)))
+                                    (SelectedForgelike Is Nothing OrElse IsOptiFineSuitForForge(v, SelectedForgelike)))
                             SelectedOptiFine = If(Versions.FirstOrDefault(Function(v) v.InstanceName.AfterLast("-OptiFine_") = Version),
                                 Versions.OrderBy(Function(v) v.IsPreview).
                                     ThenByDescending(Function(v) v.DisplayName, Comparer(Of String).Create(AddressOf McUtils.CompareVersion)).FirstOrDefault())
@@ -437,7 +441,7 @@ Public Class PageDownloadModify
                         End If
                     ElseIf LoadingComponent Is LoadNeoForge Then
                         If SelectedNeoForge Is Nothing AndAlso LoadNeoForgeGetError() Is Nothing Then
-                            Dim Versions = DlNeoForgeListLoader.Output.Value.Where(Function(v) v.Inherit = VanillaName)
+                            Dim Versions = GetNeoForgeVersions()
                             SelectedNeoForge = If(Versions.FirstOrDefault(Function(v) v.VersionName = Version), Versions.FirstOrDefault())
                         End If
                     ElseIf LoadingComponent Is LoadLiteLoader Then
@@ -484,7 +488,7 @@ Public Class PageDownloadModify
         ShowComparison(PanOptiFineCompare, PanOptiFineInfo, InitialTarget.OptiFineVersion, Current.OptiFineVersion,
                        LabOptiFine.Text, BtnOptiFineRestore, InitialTarget.OptiFineEntry Is Nothing OrElse
                            IsMinecraftUnchanged AndAlso CardOptiFine.MainSwap.Visibility = Visibility.Visible AndAlso OriginalOptiFine IsNot Nothing AndAlso
-                           (SelectedForge Is Nothing OrElse IsOptiFineSuitForForge(OriginalOptiFine, SelectedForge)), BtnOptiFineClear)
+                           (SelectedForgelike Is Nothing OrElse IsOptiFineSuitForForge(OriginalOptiFine, SelectedForgelike)), BtnOptiFineClear)
         'Fabric API
         ShowComparison(PanFabricApiCompare, PanFabricApiInfo, InitialTarget.FabricApiVersion, Current.FabricApiVersion,
                        LabFabricApi.Text, BtnFabricApiRestore, InitialTarget.FabricApiVersion Is Nothing OrElse
@@ -504,8 +508,8 @@ Public Class PageDownloadModify
             Current.ModLoaderVersions.TryGetValue(Loader.Kind, NewVersion)
             Dim CanRestore = OldVersion Is Nothing OrElse IsMinecraftUnchanged AndAlso
                 Loader.Card.MainSwap.Visibility = Visibility.Visible AndAlso Loader.RestoreButton.Tag IsNot Nothing
-            If Loader.Kind = ModLoaders.Forge AndAlso OldVersion IsNot Nothing AndAlso CanRestore Then
-                CanRestore = SelectedOptiFine Is Nothing OrElse IsOptiFineSuitForForge(SelectedOptiFine, DirectCast(Loader.RestoreButton.Tag, DlForgeVersionEntry))
+            If CanRestore AndAlso TypeOf Loader.RestoreButton.Tag Is DlForgelikeEntry Then
+                CanRestore = SelectedOptiFine Is Nothing OrElse IsOptiFineSuitForForge(SelectedOptiFine, DirectCast(Loader.RestoreButton.Tag, DlForgelikeEntry))
             End If
             If Loader.Kind = ModLoaders.Fabric AndAlso OldVersion IsNot Nothing Then
                 Dim TargetVersion = VanillaName.Replace("∞", "infinite").Replace("Combat Test 7c", "1.16_combat-3")

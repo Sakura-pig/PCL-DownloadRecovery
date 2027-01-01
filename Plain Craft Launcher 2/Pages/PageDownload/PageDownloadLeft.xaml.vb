@@ -11,7 +11,7 @@ Public Class PageDownloadLeft
     ''' <summary>
     ''' 勾选事件改变页面。
     ''' </summary>
-    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check
+    Private Sub PageCheck(sender As FrameworkElement, e As RouteEventArgs) Handles ItemInstall.Check, ItemMod.Check, ItemPack.Check, ItemResourcePack.Check, ItemShader.Check, ItemDataPack.Check, ItemMap.Check
         '尚未初始化控件属性时，sender.Tag 为 Nothing，会导致切换到页面 0
         '若使用 IsLoaded，则会导致模拟点击不被执行（模拟点击切换页面时，控件的 IsLoaded 为 False）
         If sender.Tag IsNot Nothing Then PageChange(Val(sender.Tag))
@@ -21,7 +21,10 @@ Public Class PageDownloadLeft
         If ID = -1 Then ID = PageID
         Select Case ID
             Case FormMain.PageSubType.DownloadInstall
-                If FrmDownloadInstall Is Nothing Then FrmDownloadInstall = New PageDownloadInstall
+                '首次正版登录后，重新创建之前被禁用的安装页
+                If FrmDownloadInstall Is Nothing OrElse (FrmDownloadInstall.LoadMinecraft.State IsNot DlClientListLoader AndAlso CanDownloadMc) Then
+                    FrmDownloadInstall = New PageDownloadInstall
+                End If
                 Return FrmDownloadInstall
             Case FormMain.PageSubType.DownloadMod
                 If FrmDownloadMod Is Nothing Then FrmDownloadMod = New PageDownloadMod
@@ -35,6 +38,9 @@ Public Class PageDownloadLeft
             Case FormMain.PageSubType.DownloadShader
                 If FrmDownloadShader Is Nothing Then FrmDownloadShader = New PageDownloadShader
                 Return FrmDownloadShader
+            Case FormMain.PageSubType.DownloadMap
+                If FrmDownloadMap Is Nothing Then FrmDownloadMap = New PageDownloadMap
+                Return FrmDownloadMap
             Case FormMain.PageSubType.DownloadDataPack
                 If FrmDownloadDataPack Is Nothing Then FrmDownloadDataPack = New PageDownloadDataPack
                 Return FrmDownloadDataPack
@@ -103,39 +109,22 @@ Public Class PageDownloadLeft
                 DlOptiFabricLoader.Start(IsForceRestart:=True)
                 ItemInstall.Checked = True
             Case FormMain.PageSubType.DownloadMod
-                If FrmDownloadMod IsNot Nothing Then
-                    FrmDownloadMod.Content.Storage = New ResourceSearcher.SearchResult
-                    FrmDownloadMod.Content.Page = 0
-                    FrmDownloadMod.PageLoaderRestart()
-                End If
+                FrmDownloadMod?.Content.RefreshResults()
                 ItemMod.Checked = True
             Case FormMain.PageSubType.DownloadPack
-                If FrmDownloadPack IsNot Nothing Then
-                    FrmDownloadPack.Content.Storage = New ResourceSearcher.SearchResult
-                    FrmDownloadPack.Content.Page = 0
-                    FrmDownloadPack.PageLoaderRestart()
-                End If
+                FrmDownloadPack?.Content.RefreshResults()
                 ItemPack.Checked = True
             Case FormMain.PageSubType.DownloadResourcePack
-                If FrmDownloadResourcePack IsNot Nothing Then
-                    FrmDownloadResourcePack.Content.Storage = New ResourceSearcher.SearchResult
-                    FrmDownloadResourcePack.Content.Page = 0
-                    FrmDownloadResourcePack.PageLoaderRestart()
-                End If
+                FrmDownloadResourcePack?.Content.RefreshResults()
                 ItemResourcePack.Checked = True
             Case FormMain.PageSubType.DownloadShader
-                If FrmDownloadShader IsNot Nothing Then
-                    FrmDownloadShader.Content.Storage = New ResourceSearcher.SearchResult
-                    FrmDownloadShader.Content.Page = 0
-                    FrmDownloadShader.PageLoaderRestart()
-                End If
+                FrmDownloadShader?.Content.RefreshResults()
                 ItemShader.Checked = True
+            Case FormMain.PageSubType.DownloadMap
+                FrmDownloadMap?.Content.RefreshResults()
+                ItemMap.Checked = True
             Case FormMain.PageSubType.DownloadDataPack
-                If FrmDownloadDataPack IsNot Nothing Then
-                    FrmDownloadDataPack.Content.Storage = New ResourceSearcher.SearchResult
-                    FrmDownloadDataPack.Content.Page = 0
-                    FrmDownloadDataPack.PageLoaderRestart()
-                End If
+                FrmDownloadDataPack?.Content.RefreshResults()
                 ItemDataPack.Checked = True
         End Select
         Hint("正在刷新……", Log:=False)

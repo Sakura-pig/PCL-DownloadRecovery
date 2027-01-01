@@ -2,6 +2,14 @@ Public Module ModDownload
 
 #Region "DlClient* | Minecraft 客户端"
 
+    '下载限制
+    Public Const McDownloadLoginRequiredMessage As String = "需要登录正版账号后才能下载游戏！请在启动页选择【正版】并登录，然后再试。"
+    Public ReadOnly Property CanDownloadMc As Boolean
+        Get
+            Return HasDeveloperKey OrElse Settings.Get(Of Boolean)("HintBuy")
+        End Get
+    End Property
+
     ''' <summary>
     ''' 返回某 Minecraft 版本对应的原版主 Jar 文件的下载信息，要求对应依赖版本已存在。
     ''' 失败则抛出异常，不需要下载则返回 Nothing。
@@ -382,7 +390,22 @@ Public Module ModDownload
         ''' 需要的最低 Forge 版本。空字符串为无限制，Nothing 为不兼容，“28.1.56” 表示版本号，“1161” 表示版本号的最后一位。
         ''' </summary>
         Public RequiredForgeVersion As String
+        ''' <summary>
+        ''' 兼容的 NeoForge 版本，格式同 RequiredForgeVersion。
+        ''' </summary>
+        Public RequiredNeoForgeVersion As String
     End Class
+
+    Private Sub SetOptiFineRequiredVersion(Entry As DlOptiFineListEntry, Raw As String)
+        Raw = Raw.Trim()
+        If Raw.Contains("N/A") Then Return
+        Dim Version = Raw.AfterFirst("Forge").TrimStart(" "c, "#"c)
+        If Raw.StartsWithF("NeoForge") Then
+            Entry.RequiredNeoForgeVersion = Version
+        Else
+            Entry.RequiredForgeVersion = Version
+        End If
+    End Sub
 
     ''' <summary>
     ''' OptiFine 版本列表，主加载器。
@@ -432,9 +455,8 @@ Public Module ModDownload
                     .ReleaseTime = {ReleaseTime(i).Split(".")(2), ReleaseTime(i).Split(".")(1), ReleaseTime(i).Split(".")(0)}.Join("/"c),
                     .IsPreview = Name(i).ContainsIgnoreCase("pre"),
                     .Inherit = Name(i).ToString.Split(" ")(0),
-                    .FileName = If(Name(i).ContainsIgnoreCase("pre"), "preview_", "") & "OptiFine_" & Name(i).Replace(" ", "_") & ".jar",
-                    .RequiredForgeVersion = Forge(i).Replace("Forge ", "").Replace("#", "")}
-                If Entry.RequiredForgeVersion.Contains("N/A") Then Entry.RequiredForgeVersion = Nothing
+                    .FileName = If(Name(i).ContainsIgnoreCase("pre"), "preview_", "") & "OptiFine_" & Name(i).Replace(" ", "_") & ".jar"}
+                SetOptiFineRequiredVersion(Entry, Forge(i))
                 Entry.InstanceName = Entry.Inherit & "-OptiFine_" & Name(i).AfterFirst(" ").Replace(" ", "_")
                 Versions.Add(Entry)
             Next
@@ -458,10 +480,9 @@ Public Module ModDownload
                     .ReleaseTime = "",
                     .IsPreview = Token("patch").ToString.ContainsIgnoreCase("pre"),
                     .Inherit = Token("mcversion").ToString,
-                    .FileName = Token("filename").ToString,
-                    .RequiredForgeVersion = If(Token("forge"), "").ToString.Replace("Forge ", "").Replace("#", "")
+                    .FileName = Token("filename").ToString
                 }
-                If Entry.RequiredForgeVersion.Contains("N/A") Then Entry.RequiredForgeVersion = Nothing
+                SetOptiFineRequiredVersion(Entry, If(Token("forge"), "").ToString)
                 Entry.InstanceName = Entry.Inherit & "-OptiFine_" & (Token("type").ToString & " " & Token("patch").ToString).Replace(".0 ", " ").Replace(" ", "_").Replace(Entry.Inherit & "_", "")
                 Versions.Add(Entry)
             Next
@@ -1200,7 +1221,7 @@ Public Module ModDownload
         For Each Source In Urls
             Try
                 Return NetRequestByClient(Source.Url, Method, Content, ContentType, Timeout:=Source.Timeout * 1000, Encoding:=Encoding.UTF8, RequireJson:=True).DeserializeJson()
-            Catch ex As Exception
+            Catch ex As Exception When Not ex.IsCanceled
                 Errors.Add(ex)
             End Try
         Next
