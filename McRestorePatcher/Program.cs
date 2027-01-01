@@ -122,9 +122,12 @@ var module = ModuleDefMD.Load(args[0]);
 var versionStr = GetVersion(module);
 Version? version = versionStr != null && Version.TryParse(versionStr, out var v) ? v : null;
 var isEra = version == null || version >= new Version(2, 99, 0, 1);
-// 2.99.1.x 起官方改成运行时开关：功能代码都在，只有 ModSecret.HasDeveloperKey() 为真才走。
-// 这类版本只需要把开关调用替换成常量 true，不需要重建方法体。
-var isDevKeyEra = version != null && version >= new Version(2, 99, 1, 0);
+// 2.99.1.x 起官方改成运行时开关：功能代码都在，只有开关为真才走。
+// 2.99.1.x / 2.99.2.x：开关是 ModSecret.HasDeveloperKey()。
+// 2.100.0.0 起：改成 ModDownload.CanDownloadMc（HasDeveloperKey 或正版登录后的 HintBuy 设置）。
+var isRuntimeGateEra = version != null && version >= new Version(2, 99, 1, 0);
+var isDevKeyEra = version != null && version >= new Version(2, 99, 1, 0) && version < new Version(2, 100, 0, 0);
+var isCanDownloadEra = version != null && version >= new Version(2, 100, 0, 0);
 
 Console.WriteLine($"检测到版本: {(versionStr ?? "未知")}");
 
@@ -147,7 +150,8 @@ void Run(string name, Func<ModuleDefMD, Outcome> patch, bool required)
     results.Add(o);
 }
 
-Run("ModSecret.HasDeveloperKey(开发者密钥开关)", P_DevKeyGate, isDevKeyEra);
+if (isDevKeyEra) Run("ModSecret.HasDeveloperKey(开发者密钥开关)", P_DevKeyGate, true);
+if (isCanDownloadEra) Run("ModDownload.CanDownloadMc(正版登录开关)", P_CanDownloadGate, true);
 Run("PageDownloadInstall.LoaderInit", P_LoaderInit, true);
 Run("PageDownloadModify.LoadInstanceFinished", P_LoadInstanceFinished, true);
 Run("PCL.ModModpack.ModpackInstall()", P_ModpackInstall0, true);
@@ -243,6 +247,36 @@ void PauseBeforeExit()
 // 补丁实现（全部高容错：忽略 nop、宽松常量/指令形态、结构回退）
 // =====================================================================
 
+// 2.100.0.0：官方把开关收拢成一个只读属性 ModDownload.CanDownloadMc
+// （= HasDeveloperKey OrElse Settings("HintBuy")，HintBuy 在正版 Microsoft 登录成功后置真）。
+// 全项目 9 处下载判断都读它，所以把 getter 改成恒返回 true 即可，其余完全沿用官方代码。
+Outcome P_CanDownloadGate(ModuleDefMD module)
+{
+    if (!isCanDownloadEra) return NotFoundOutcome();
+
+    var t = MustType(module, "PCL.ModDownload");
+    var m = MustMethod(t, "get_CanDownloadMc", 0);
+    if (!m.HasBody) return NotFoundOutcome();
+    var body = m.Body;
+
+    if (body.Instructions.Count == 2
+        && IsLdcI4(body.Instructions[0], 1)
+        && body.Instructions[1].OpCode.Code == Code.Ret)
+        return AlreadyOutcome();
+
+    var gateShape = body.Instructions.Any(i => i.OpCode.Code == Code.Call && i.Operand is IMethod im && im.Name == "get_HasDeveloperKey")
+        || body.Instructions.Any(i => i.OpCode.Code == Code.Ldstr && i.Operand is string s && s == "HintBuy");
+    if (!gateShape) return FailedOutcome("CanDownloadMc 结构不符");
+
+    body.ExceptionHandlers.Clear();
+    body.Variables.Clear();
+    body.InitLocals = false;
+    body.Instructions.Clear();
+    body.Instructions.Add(I(OpCodes.Ldc_I4_1));
+    body.Instructions.Add(I(OpCodes.Ret));
+    return AppliedOutcome();
+}
+
 // 2.99.1.x：官方保留了全部功能代码，只用 ModSecret.HasDeveloperKey() 做运行时开关。
 // 把这几个下载相关方法里的开关调用直接替换成 true，走官方原本的实现。
 Outcome P_DevKeyGate(ModuleDefMD module)
@@ -281,7 +315,7 @@ Outcome P_DevKeyGate(ModuleDefMD module)
 
 Outcome P_LoaderInit(ModuleDefMD module)
 {
-    if (isDevKeyEra) return AlreadyOutcome();
+    if (isRuntimeGateEra) return AlreadyOutcome();
     var t = MustType(module, "PCL.PageDownloadInstall");
     var m = MustMethod(t, "LoaderInit", 0);
     var list = m.Body.Instructions.ToList();
@@ -306,7 +340,7 @@ Outcome P_LoaderInit(ModuleDefMD module)
 
 Outcome P_LoadInstanceFinished(ModuleDefMD module)
 {
-    if (isDevKeyEra) return AlreadyOutcome();
+    if (isRuntimeGateEra) return AlreadyOutcome();
     var t = MustType(module, "PCL.PageDownloadModify");
     var m = MustMethod(t, "LoadInstanceFinished", 1);
     var list = m.Body.Instructions.ToList();
@@ -328,7 +362,7 @@ Outcome P_LoadInstanceFinished(ModuleDefMD module)
 
 Outcome P_ModpackInstall0(ModuleDefMD module)
 {
-    if (isDevKeyEra) return AlreadyOutcome();
+    if (isRuntimeGateEra) return AlreadyOutcome();
     var modModpack = MustType(module, "PCL.ModModpack");
     var m = MustMethod(modModpack, "ModpackInstall", 0);
     var body = m.Body;
@@ -407,7 +441,7 @@ Outcome P_ModpackInstall0(ModuleDefMD module)
 
 Outcome P_ModpackInstallFile(ModuleDefMD module)
 {
-    if (isDevKeyEra) return AlreadyOutcome();
+    if (isRuntimeGateEra) return AlreadyOutcome();
     var modModpack = MustType(module, "PCL.ModModpack");
     var m = MustMethod(modModpack, "ModpackInstall", 3);
     var body = m.Body;
@@ -522,7 +556,7 @@ Outcome P_ModpackInstallFile(ModuleDefMD module)
 
 Outcome P_ResourceVersions(ModuleDefMD module)
 {
-    if (isDevKeyEra) return AlreadyOutcome();
+    if (isRuntimeGateEra) return AlreadyOutcome();
     var t = MustType(module, "PCL.PageDownloadResourceDetail");
     var m = MustMethod(t, "InitializeStackResourceVersions", 1);
     var saveClick = MustMethod(t, "Save_Click", 2);
@@ -590,6 +624,7 @@ Outcome P_DownloadLeftCtor(ModuleDefMD module)
 
 Outcome P_PageType(ModuleDefMD module)
 {
+    if (isCanDownloadEra) return AlreadyOutcome(); // 2.100.0.0 起「导入压缩包」按钮常显，不再由 set_PageType 控制
     var t = MustType(module, "PCL.PageResource");
     var m = MustMethod(t, "set_PageType", 1);
     var list = m.Body.Instructions.ToList();
