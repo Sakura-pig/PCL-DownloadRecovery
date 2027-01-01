@@ -1,8 +1,10 @@
 # PCL 下载恢复（PCL-DownloadRecovery）
 
-PCL 2.99.x 关掉了 MC 下载：2.99.0.x 是在编译期把相关代码删掉，2.99.1.x 改成运行时判断开发者密钥。
+> **本仓库已归档**，不再更新。最终支持到 PCL **2.100.0.0**；归档后 Releases 和源码仍可查看、下载。
 
-本仓库提供补丁工具和自动发版流水线：对官方 2.99.x 正式版打补丁，恢复下载功能和各处入口，除补丁点外与原版一致。
+PCL 关掉了 MC 下载：2.99.0.x 在编译期删掉相关代码；2.99.1.x 改成运行时判断开发者密钥；2.100.0.0 起要登录正版账号才放行（`CanDownloadMc`）。
+
+本仓库提供补丁工具：对官方 2.99.x 和 2.100.0.0 正式版打补丁，恢复下载功能和各处入口，除补丁点外与原版一致。
 
 ## 下载
 
@@ -29,19 +31,20 @@ McRestorePatcher.exe "<官方 exe>" "<输出 exe>"
 ## 补了什么
 
 - **2.99.0.x**：编译期用 `RestrictMcDownload` 把受限分支折叠掉了，需要重建方法体：下载页版本列表、整合包安装（选择框 + 类型分发）、修改页 MC 卡片、资源页安装按钮；2.99.0.1 起另外恢复 7 处入口（左栏「原版」、资源页「安装整合包」、Mod 禁用页下载、启动页下载状态、导入整合包、空版本下载按钮、更新弹窗下载按钮）。
-- **2.99.1.x**：官方保留了功能代码，只由 `ModSecret.HasDeveloperKey()` 控制；工具把这 5 处下载相关判断改成 `true`，其余沿用官方实现。
+- **2.99.1.x / 2.99.2.x**：官方保留了功能代码，只由 `ModSecret.HasDeveloperKey()` 控制；工具把这 5 处下载相关判断改成 `true`，其余沿用官方实现。
+- **2.100.0.0**：官方把开关收拢成 `ModDownload.CanDownloadMc`（= `HasDeveloperKey OrElse Settings("HintBuy")`，正版 Microsoft 登录成功后置真），下载相关判断都读它；工具让这个 getter 恒返回 `true`，其余沿用官方实现。
 
 ## 上游同步
 
-源码同步自 [Meloong-Git/PCL](https://github.com/Meloong-Git/PCL)，当前为 `827f9a3`（2.99.1.1 正式版）。下游只多维护 `McRestorePatcher/`、`GUI/`、`.github/workflows/auto-patch.yml`、`README.md`；同步用 `git merge upstream/main`。
+源码同步自 [Meloong-Git/PCL](https://github.com/Meloong-Git/PCL)，最终为 `f034589`（2.100.0.0 正式版）。下游只多维护 `McRestorePatcher/`、`GUI/`、`.github/workflows/auto-patch.yml`、`README.md`；同步用 `git merge upstream/main`。
 
 ## 自动流水线
 
-`auto-patch.yml` 每天检查上游 `最新正式版.zip`，打补丁、自检、发布 `v<版本>` Release（修改包和工具一起发）。结构对不上时会失败并自动开 Issue，也可以在 Actions 手动触发。
+`auto-patch.yml` 每天检查上游 `最新正式版.zip`，打补丁、自检、发布 `v<版本>` Release（修改包和工具一起发）。仓库归档后 GitHub 会停用定时任务。
 
 ## 注意
 
-- 适用于 2.99.0.x / 2.99.1.x；结构大改的新版本需要人工适配。
+- 适用于 2.99.0.x / 2.99.1.x / 2.99.2.x / 2.100.0.0；之后的新版本不再适配。
 - 改过二进制，可能被杀软误报；官方更新可能覆盖修复版。
 
 ## 免责声明
